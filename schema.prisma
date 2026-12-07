@@ -1,0 +1,244 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  CUSTOMER
+  ADMIN
+}
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+enum ProductKind {
+  GIFT_CARD
+  SUBSCRIPTION
+  GAME
+  CURRENCY
+  PREMIUM
+  NFT
+  OTHER
+}
+enum Platform {
+  PLAYSTATION
+  XBOX
+  STEAM
+  TELEGRAM
+  SPOTIFY
+  OTHER
+}
+enum OrderStatus {
+  PENDING
+  PAID
+  PROCESSING
+  COMPLETED
+  CANCELLED
+  REFUNDED
+}
+enum PaymentStatus {
+  UNPAID
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+enum CurrencyCode {
+  USD
+  USDT
+  EUR
+  GBP
+  IRT
+}
+enum NftMarket {
+  PORTALS
+  MRKT
+  OTHER
+}
+enum OfferStatus {
+  AVAILABLE
+  SOLD
+  UNKNOWN
+}
+
+model User {
+  id           String   @id @default(cuid())
+  telegramId   String?  @unique
+  email        String?  @unique
+  displayName  String?
+  role         UserRole @default(CUSTOMER)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  orders       Order[]
+  nftSearches  NftSearch[]
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  name        String
+  slug        String     @unique
+  description String?
+  sortOrder   Int        @default(0)
+  isActive    Boolean    @default(true)
+  parentId    String?
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children    Category[] @relation("CategoryTree")
+  products    Product[]
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+}
+
+model Product {
+  id             String        @id @default(cuid())
+  name           String
+  slug           String        @unique
+  description    String?
+  kind           ProductKind
+  platform       Platform      @default(OTHER)
+  status         ProductStatus @default(DRAFT)
+  categoryId     String
+  category       Category      @relation(fields: [categoryId], references: [id])
+  imageUrl       String?
+  supplierSku    String?
+  baseCost       Decimal       @db.Decimal(18, 2)
+  baseCurrency   CurrencyCode  @default(USD)
+  exchangeSource CurrencyCode?
+  useAutoPricing Boolean       @default(true)
+  profitPercent  Decimal       @default(20) @db.Decimal(6, 3)
+  fixedSalePrice Decimal?      @db.Decimal(18, 2)
+  saleCurrency   CurrencyCode  @default(IRT)
+  stock          Int           @default(0)
+  isDigital      Boolean       @default(true)
+  variants       ProductVariant[]
+  orderItems     OrderItem[]
+  priceHistory   PriceHistory[]
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  @@index([status, categoryId])
+  @@index([kind, platform])
+}
+
+model ProductVariant {
+  id          String   @id @default(cuid())
+  productId   String
+  product     Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  name        String
+  sku         String?  @unique
+  attributes  Json?
+  baseCost    Decimal? @db.Decimal(18, 2)
+  currency    CurrencyCode?
+  stock       Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  @@index([productId, isActive])
+}
+
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  userId          String
+  user            User          @relation(fields: [userId], references: [id])
+  status          OrderStatus   @default(PENDING)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  subtotal        Decimal       @db.Decimal(18, 2)
+  discount        Decimal       @default(0) @db.Decimal(18, 2)
+  total           Decimal       @db.Decimal(18, 2)
+  currency        CurrencyCode  @default(IRT)
+  customerNote    String?
+  items           OrderItem[]
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  @@index([userId, createdAt])
+  @@index([status, paymentStatus])
+}
+
+model OrderItem {
+  id             String   @id @default(cuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId      String
+  product        Product  @relation(fields: [productId], references: [id])
+  productName    String
+  variantName    String?
+  quantity       Int      @default(1)
+  unitCost       Decimal  @db.Decimal(18, 2)
+  unitSalePrice  Decimal  @db.Decimal(18, 2)
+  lineTotal      Decimal  @db.Decimal(18, 2)
+  currency       CurrencyCode @default(IRT)
+  createdAt      DateTime @default(now())
+}
+
+model ExchangeRate {
+  id          String       @id @default(cuid())
+  base        CurrencyCode
+  quote       CurrencyCode @default(IRT)
+  rate        Decimal      @db.Decimal(22, 6)
+  source      String
+  observedAt  DateTime
+  createdAt   DateTime     @default(now())
+  @@index([base, quote, observedAt])
+}
+
+model PricingConfig {
+  id                  String   @id @default(cuid())
+  name                String   @default("Default pricing")
+  defaultProfitPercent Decimal  @default(20) @db.Decimal(6, 3)
+  refreshIntervalSec  Int      @default(300)
+  maxChangePercent    Decimal  @default(10) @db.Decimal(6, 3)
+  isActive            Boolean  @default(true)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+}
+
+model PriceHistory {
+  id             String       @id @default(cuid())
+  productId      String
+  product        Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  costAmount     Decimal      @db.Decimal(18, 2)
+  costCurrency   CurrencyCode
+  exchangeRate   Decimal?     @db.Decimal(22, 6)
+  profitPercent  Decimal      @db.Decimal(6, 3)
+  finalPrice     Decimal      @db.Decimal(18, 2)
+  saleCurrency   CurrencyCode @default(IRT)
+  source         String
+  createdAt      DateTime     @default(now())
+  @@index([productId, createdAt])
+}
+
+model NftSearch {
+  id          String      @id @default(cuid())
+  userId      String?
+  user        User?       @relation(fields: [userId], references: [id])
+  inputUrl    String
+  normalized  String?
+  collection  String?
+  itemName    String?
+  status      String      @default("PENDING")
+  offers      NftOffer[]
+  createdAt   DateTime    @default(now())
+  @@index([normalized, createdAt])
+}
+
+model NftOffer {
+  id            String       @id @default(cuid())
+  searchId      String
+  search        NftSearch    @relation(fields: [searchId], references: [id], onDelete: Cascade)
+  market        NftMarket
+  externalId    String?
+  price         Decimal      @db.Decimal(22, 8)
+  currency      CurrencyCode
+  priceInIrt    Decimal?     @db.Decimal(18, 2)
+  status        OfferStatus  @default(UNKNOWN)
+  listingUrl    String
+  observedAt    DateTime
+  createdAt     DateTime     @default(now())
+  @@index([searchId, price])
+  @@index([market, observedAt])
+}
